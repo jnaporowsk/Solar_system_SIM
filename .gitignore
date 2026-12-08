@@ -1,0 +1,9 @@
+build/
+_build/
+cmake-build-*/
+output/
+.vscode/
+.idea/
+__pycache__/
+*.png
+!docs/*.png
