@@ -4,6 +4,7 @@
 #include "physics.hpp"
 #include "vector3d.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <format>
@@ -26,28 +27,35 @@ std::vector<nbody::Body> makeSunEarthSystem()
     return bodies;
 }
 
+//abbreviated function template (C++20): 'const auto&' parameter - works with every integrator class
+void simulateOneYear(const auto& integrator)
+{
+    auto bodies{makeSunEarthSystem()};
+    const nbody::PhysicsSettings settings{};
+    const auto timeStep{nbody::constants::secondsPerDay};
+    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
+
+    double maximumEnergyError{0.0};
+    for (int day{1}; day <= 365; ++day)
+    {
+        integrator.step(bodies, timeStep, settings);
+        const auto energyError{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / std::abs(initialEnergy)};
+        maximumEnergyError = std::max(maximumEnergyError, std::abs(energyError));
+    }
+
+    const auto distance{nbody::norm(bodies[1].position - bodies[0].position) / nbody::constants::astronomicalUnit};
+    std::cout << std::format("{:<18}{:>18.6f}{:>20.3e}\n", integrator.name(), distance, maximumEnergyError);
+}
+
 }
 
 int main()
 {
-    auto bodies{makeSunEarthSystem()};
-    const nbody::PhysicsSettings settings{};
-    const nbody::ExplicitEulerIntegrator integrator;
-
-    const auto timeStep{nbody::constants::secondsPerDay};
-    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
-
-    std::cout << std::format("integrator: {}, time step: 1 day\n", integrator.name());
-    std::cout << std::format("{:>6}{:>18}{:>20}\n", "day", "distance [AU]", "energy error");
-    for (int day{1}; day <= 365; ++day)
-    {
-        integrator.step(bodies, timeStep, settings);
-        if (day % 73 == 0)
-        {
-            const auto distance{nbody::norm(bodies[1].position - bodies[0].position) / nbody::constants::astronomicalUnit};
-            const auto energyError{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / std::abs(initialEnergy)};
-            std::cout << std::format("{:>6}{:>18.6f}{:>20.3e}\n", day, distance, energyError);
-        }
-    }
+    std::cout << "Sun and Earth, time step 1 day, 365 steps\n";
+    std::cout << std::format("{:<18}{:>18}{:>20}\n", "integrator", "distance [AU]", "max energy error");
+    simulateOneYear(nbody::ExplicitEulerIntegrator{});
+    simulateOneYear(nbody::SemiImplicitEulerIntegrator{});
+    simulateOneYear(nbody::VelocityVerletIntegrator{});
+    simulateOneYear(nbody::RungeKutta4Integrator{});
     return EXIT_SUCCESS;
 }
