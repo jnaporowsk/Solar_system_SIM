@@ -3,6 +3,7 @@
 #include "constants.hpp"
 #include "physics.hpp"
 #include "vector3d.hpp"
+#include "integrators.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -11,6 +12,8 @@
 #include <source_location>
 #include <string_view>
 #include <vector>
+#include <algorithm>
+#include <variant>
 
 namespace
 {
@@ -96,6 +99,66 @@ void testCircularOrbitEnergy()
     check(nbody::computeTotalEnergy(bodies, nbody::PhysicsSettings{}) < 0.0, "bound orbit has negative total energy");
 }
 
+//runs one year and returns the largest relative energy error
+double maximumEnergyErrorAfterOneYear(const nbody::AnyIntegrator& integrator, const double timeStepDays,
+                                      std::vector<nbody::Body> bodies = makeSunEarthSystem())
+{
+    const nbody::PhysicsSettings settings{};
+    const auto timeStep{timeStepDays * nbody::constants::secondsPerDay};
+    const auto numberOfSteps{static_cast<int>(std::lround(nbody::constants::daysPerYear / timeStepDays))};
+    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
+
+    double maximumError{0.0};
+    for (int stepIndex{0}; stepIndex < numberOfSteps; ++stepIndex)
+    {
+        std::visit([&](const auto& concreteIntegrator) { concreteIntegrator.step(bodies, timeStep, settings); }, integrator);
+        const auto error{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / initialEnergy};
+        maximumError = std::max(maximumError, std::abs(error));
+    }
+    return maximumError;
+}
+
+void testEnergyConservation()
+{
+    const auto eulerError{maximumEnergyErrorAfterOneYear(nbody::ExplicitEulerIntegrator{}, 1.0)};
+    const auto symplecticEulerError{maximumEnergyErrorAfterOneYear(nbody::SemiImplicitEulerIntegrator{}, 1.0)};
+    const auto verletError{maximumEnergyErrorAfterOneYear(nbody::VelocityVerletIntegrator{}, 1.0)};
+    const auto rk4Error{maximumEnergyErrorAfterOneYear(nbody::RungeKutta4Integrator{}, 1.0)};
+
+    check(verletError < 1e-6, std::format("Verlet conserves energy (error {:.3e})", verletError));
+    check(rk4Error < 1e-9, std::format("RK4 conserves energy on short time (error {:.3e})", rk4Error));
+    check(eulerError > 10.0 * verletError, "explicit Euler is much worse than Verlet");
+    check(symplecticEulerError < eulerError, "symplectic Euler is better than explicit Euler");
+}
+
+void testVerletIsSecondOrder()
+{
+    //eccentric orbit: Earth starts 20% faster than on the circular orbit
+    //(on a perfectly circular orbit the dt^2 term of Verlet's energy error vanishes, so the test would not show the order)
+    auto bodies{makeSunEarthSystem()};
+    for (auto& body : bodies)
+    {
+        body.velocity *= 1.2;
+    }
+
+    //2nd order method: two times smaller step should give about four times smaller error
+    const auto coarseError{maximumEnergyErrorAfterOneYear(nbody::VelocityVerletIntegrator{}, 2.0, bodies)};
+    const auto fineError{maximumEnergyErrorAfterOneYear(nbody::VelocityVerletIntegrator{}, 1.0, bodies)};
+    const auto ratio{coarseError / fineError};
+    check(ratio > 3.0 && ratio < 5.0, std::format("Verlet error ratio for dt and dt/2 is about 4 (got {:.2f})", ratio));
+}
+
+void testIntegratorFactory()
+{
+    check(nbody::makeIntegrator("rk4").has_value(), "rk4 can be created by name");
+    check(!nbody::makeIntegrator("leapfrog-9000").has_value(), "unknown integrator is rejected");
+    for (const auto& integrator : nbody::allIntegrators())
+    {
+        const auto created{nbody::makeIntegrator(nbody::integratorName(integrator))};
+        check(created.has_value() && created->index() == integrator.index(), "every integrator can be created from its own name");
+    }
+    check(nbody::forceEvaluationsPerStep(nbody::RungeKutta4Integrator{}) == 4, "RK4 evaluates forces 4 times per step");
+}
 }
 
 int main()
@@ -104,7 +167,10 @@ int main()
     testNewtonsThirdLaw();
     testCenterOfMassFrame();
     testCircularOrbitEnergy();
-
+    testEnergyConservation();
+    testVerletIsSecondOrder();
+    testIntegratorFactory();
+    
     std::cout << std::format("{} checks passed, {} failed\n", passedChecks, failedChecks);
     return failedChecks == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

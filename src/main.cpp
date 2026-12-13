@@ -2,6 +2,7 @@
 #include "constants.hpp"
 #include "integrators.hpp"
 #include "physics.hpp"
+#include "simulation.hpp"
 #include "vector3d.hpp"
 
 #include <algorithm>
@@ -9,9 +10,9 @@
 #include <cstdlib>
 #include <format>
 #include <iostream>
-#include <vector>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace
 {
@@ -29,24 +30,15 @@ std::vector<nbody::Body> makeSunEarthSystem()
     return bodies;
 }
 
-//constrained abbreviated function template: accepts only types satisfying the Integrator concept
-void simulateOneYear(const nbody::Integrator auto& integrator)
+void printSummary(const nbody::SimulationResult& result, const std::string_view integratorName, const int forceEvaluations)
 {
-    auto bodies{makeSunEarthSystem()};
-    const nbody::PhysicsSettings settings{};
-    const auto timeStep{nbody::constants::secondsPerDay};
-    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
-
-    double maximumEnergyError{0.0};
-    for (int day{1}; day <= 365; ++day)
-    {
-        integrator.step(bodies, timeStep, settings);
-        const auto energyError{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / std::abs(initialEnergy)};
-        maximumEnergyError = std::max(maximumEnergyError, std::abs(energyError));
-    }
-
-    const auto distance{nbody::norm(bodies[1].position - bodies[0].position) / nbody::constants::astronomicalUnit};
-    std::cout << std::format("{:<18}{:>13}{:>18.6f}{:>20.3e}\n", integrator.name(), integrator.forceEvaluationsPerStep, distance, maximumEnergyError);
+    const auto& finalState{result.finalState};
+    const auto distance{nbody::norm(finalState[1].position - finalState[0].position) / nbody::constants::astronomicalUnit};
+    //ranges algorithm with a projection: compares the samples by the absolute value of their energy error
+    const auto& worstSample{std::ranges::max(result.energyLog, {}, [](const nbody::EnergySample& sample) { return std::abs(sample.relativeError); })};
+    std::cout << std::format("{:<18}{:>13}{:>16.6f}{:>18.3e}{:>12}{:>12.2f}\n",
+                             integratorName, forceEvaluations, distance, std::abs(worstSample.relativeError),
+                             result.trajectory.size(), result.computationTime.count());
 }
 
 }
@@ -67,12 +59,22 @@ int main(int argc, char* argv[])
         integrators = {*chosen};
     }
 
-    std::cout << "Sun and Earth, time step 1 day, 365 steps\n";
-    std::cout << std::format("{:<18}{:>13}{:>18}{:>20}\n", "integrator", "forces/step", "distance [AU]", "max energy error");
+    nbody::SimulationConfig config;
+    config.timeStep = nbody::constants::secondsPerDay;
+    config.numberOfSteps = 3653; //10 years
+    config.outputEvery = 10;
+
+    const auto bodies{makeSunEarthSystem()};
+    std::cout << std::format("Sun and Earth, time step 1 day, {} steps (10 years)\n", config.numberOfSteps);
+    std::cout << std::format("{:<18}{:>13}{:>16}{:>18}{:>12}{:>12}\n",
+                             "integrator", "forces/step", "distance [AU]", "max |dE/E|", "snapshots", "time [ms]");
     for (const auto& integrator : integrators)
     {
-        //std::visit calls the lambda with the concrete type stored in the variant
-        std::visit([](const auto& concreteIntegrator) { simulateOneYear(concreteIntegrator); }, integrator);
+        std::visit([&](const auto& concreteIntegrator)
+        {
+            const auto result{nbody::runSimulation(bodies, concreteIntegrator, config)};
+            printSummary(result, concreteIntegrator.name(), concreteIntegrator.forceEvaluationsPerStep);
+        }, integrator);
     }
     return EXIT_SUCCESS;
 }
