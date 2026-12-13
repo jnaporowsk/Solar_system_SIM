@@ -13,7 +13,8 @@ endif()
 #library with the whole logic - used by the program and (later) by the tests
 add_library(nbody_core STATIC
     src/vector3d.cpp
-    src/physics.cpp)
+    src/physics.cpp
+    src/integrators.cpp)
 target_include_directories(nbody_core PUBLIC src)
 
 if(MSVC)

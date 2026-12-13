@@ -1,39 +1,53 @@
 #include "body.hpp"
 #include "constants.hpp"
+#include "integrators.hpp"
 #include "physics.hpp"
 #include "vector3d.hpp"
 
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <iostream>
 #include <vector>
 
-int main()
+namespace
 {
-    //Sun and Earth, Earth on a circular orbit with the speed v = sqrt(G * (M + m) / r)
+
+//Earth on a circular orbit around the Sun, in the center of mass frame
+std::vector<nbody::Body> makeSunEarthSystem()
+{
     const auto distance{nbody::constants::astronomicalUnit};
     const auto gravitationalParameter{nbody::constants::gravitationalConstant * (nbody::constants::solarMass + nbody::constants::earthMass)};
     const auto orbitalSpeed{std::sqrt(gravitationalParameter / distance)};
-
     std::vector<nbody::Body> bodies{
         {"Sun", nbody::constants::solarMass, {}, {}},
         {"Earth", nbody::constants::earthMass, {distance, 0.0, 0.0}, {0.0, orbitalSpeed, 0.0}}};
-
-    std::cout << "orbital speed of Earth: " << orbitalSpeed << " m/s\n";
-    std::cout << "momentum before centering: " << nbody::computeTotalMomentum(bodies) << " kg m/s\n";
     nbody::moveToCenterOfMassFrame(bodies);
-    std::cout << "momentum after centering:  " << nbody::computeTotalMomentum(bodies) << " kg m/s\n";
-    std::cout << "center of mass:            " << nbody::computeCenterOfMass(bodies) << " m\n";
+    return bodies;
+}
 
+}
+
+int main()
+{
+    auto bodies{makeSunEarthSystem()};
     const nbody::PhysicsSettings settings{};
-    const auto accelerations{nbody::computeAccelerations(bodies, settings)};
-    std::cout << "\nacceleration of Earth: " << nbody::norm(accelerations[1]) << " m/s^2"
-              << " (expected v^2/r = " << orbitalSpeed * orbitalSpeed / distance << ")\n";
+    const nbody::ExplicitEulerIntegrator integrator;
 
-    const auto kineticEnergy{nbody::computeKineticEnergy(bodies)};
-    const auto potentialEnergy{nbody::computePotentialEnergy(bodies, settings)};
-    std::cout << "kinetic energy:   " << kineticEnergy << " J\n";
-    std::cout << "potential energy: " << potentialEnergy << " J\n";
-    std::cout << "total energy:     " << kineticEnergy + potentialEnergy << " J (negative = bound orbit)\n";
+    const auto timeStep{nbody::constants::secondsPerDay};
+    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
+
+    std::cout << std::format("integrator: {}, time step: 1 day\n", integrator.name());
+    std::cout << std::format("{:>6}{:>18}{:>20}\n", "day", "distance [AU]", "energy error");
+    for (int day{1}; day <= 365; ++day)
+    {
+        integrator.step(bodies, timeStep, settings);
+        if (day % 73 == 0)
+        {
+            const auto distance{nbody::norm(bodies[1].position - bodies[0].position) / nbody::constants::astronomicalUnit};
+            const auto energyError{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / std::abs(initialEnergy)};
+            std::cout << std::format("{:>6}{:>18.6f}{:>20.3e}\n", day, distance, energyError);
+        }
+    }
     return EXIT_SUCCESS;
 }
