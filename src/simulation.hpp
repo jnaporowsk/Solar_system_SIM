@@ -90,4 +90,9 @@ SimulationResult runSimulation(std::vector<Body> bodies, const T& integrator, co
     return result;
 }
 
+//overload for an integrator selected at runtime
+SimulationResult runSimulation(std::vector<Body> bodies, const AnyIntegrator& integrator, const SimulationConfig& config);
+
+//largest |(E - E0) / E0| recorded during the simulation
+double maximumAbsoluteEnergyError(const SimulationResult& result);
 }

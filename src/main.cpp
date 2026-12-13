@@ -5,13 +5,11 @@
 #include "simulation.hpp"
 #include "vector3d.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <format>
 #include <iostream>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace
@@ -30,15 +28,13 @@ std::vector<nbody::Body> makeSunEarthSystem()
     return bodies;
 }
 
-void printSummary(const nbody::SimulationResult& result, const std::string_view integratorName, const int forceEvaluations)
+void printSummary(const nbody::SimulationResult& result, const nbody::AnyIntegrator& integrator)
 {
     const auto& finalState{result.finalState};
     const auto distance{nbody::norm(finalState[1].position - finalState[0].position) / nbody::constants::astronomicalUnit};
-    //ranges algorithm with a projection: compares the samples by the absolute value of their energy error
-    const auto& worstSample{std::ranges::max(result.energyLog, {}, [](const nbody::EnergySample& sample) { return std::abs(sample.relativeError); })};
     std::cout << std::format("{:<18}{:>13}{:>16.6f}{:>18.3e}{:>12}{:>12.2f}\n",
-                             integratorName, forceEvaluations, distance, std::abs(worstSample.relativeError),
-                             result.trajectory.size(), result.computationTime.count());
+                             nbody::integratorName(integrator), nbody::forceEvaluationsPerStep(integrator), distance,
+                             nbody::maximumAbsoluteEnergyError(result), result.trajectory.size(), result.computationTime.count());
 }
 
 }
@@ -70,11 +66,7 @@ int main(int argc, char* argv[])
                              "integrator", "forces/step", "distance [AU]", "max |dE/E|", "snapshots", "time [ms]");
     for (const auto& integrator : integrators)
     {
-        std::visit([&](const auto& concreteIntegrator)
-        {
-            const auto result{nbody::runSimulation(bodies, concreteIntegrator, config)};
-            printSummary(result, concreteIntegrator.name(), concreteIntegrator.forceEvaluationsPerStep);
-        }, integrator);
+        printSummary(nbody::runSimulation(bodies, integrator, config), integrator);
     }
     return EXIT_SUCCESS;
 }

@@ -4,6 +4,7 @@
 #include "physics.hpp"
 #include "vector3d.hpp"
 #include "integrators.hpp"
+#include "simulation.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -12,8 +13,8 @@
 #include <source_location>
 #include <string_view>
 #include <vector>
-#include <algorithm>
-#include <variant>
+#include <numbers>
+#include <utility>
 
 namespace
 {
@@ -99,23 +100,20 @@ void testCircularOrbitEnergy()
     check(nbody::computeTotalEnergy(bodies, nbody::PhysicsSettings{}) < 0.0, "bound orbit has negative total energy");
 }
 
+nbody::SimulationConfig makeOneYearConfig(const double timeStepDays)
+{
+    nbody::SimulationConfig config;
+    config.timeStep = timeStepDays * nbody::constants::secondsPerDay;
+    config.numberOfSteps = static_cast<std::size_t>(std::llround(nbody::constants::daysPerYear / timeStepDays));
+    config.outputEvery = 1;
+    return config;
+}
+
 //runs one year and returns the largest relative energy error
 double maximumEnergyErrorAfterOneYear(const nbody::AnyIntegrator& integrator, const double timeStepDays,
                                       std::vector<nbody::Body> bodies = makeSunEarthSystem())
 {
-    const nbody::PhysicsSettings settings{};
-    const auto timeStep{timeStepDays * nbody::constants::secondsPerDay};
-    const auto numberOfSteps{static_cast<int>(std::lround(nbody::constants::daysPerYear / timeStepDays))};
-    const auto initialEnergy{nbody::computeTotalEnergy(bodies, settings)};
-
-    double maximumError{0.0};
-    for (int stepIndex{0}; stepIndex < numberOfSteps; ++stepIndex)
-    {
-        std::visit([&](const auto& concreteIntegrator) { concreteIntegrator.step(bodies, timeStep, settings); }, integrator);
-        const auto error{(nbody::computeTotalEnergy(bodies, settings) - initialEnergy) / initialEnergy};
-        maximumError = std::max(maximumError, std::abs(error));
-    }
-    return maximumError;
+    return nbody::maximumAbsoluteEnergyError(nbody::runSimulation(std::move(bodies), integrator, makeOneYearConfig(timeStepDays)));
 }
 
 void testEnergyConservation()
@@ -148,6 +146,47 @@ void testVerletIsSecondOrder()
     check(ratio > 3.0 && ratio < 5.0, std::format("Verlet error ratio for dt and dt/2 is about 4 (got {:.2f})", ratio));
 }
 
+void testCircularOrbitReturnsToStart()
+{
+    //Kepler's third law gives the period of the circular orbit; after exactly one period Earth must be back at the start
+    const auto bodies{makeSunEarthSystem()};
+    const auto gravitationalParameter{nbody::constants::gravitationalConstant * (nbody::constants::solarMass + nbody::constants::earthMass)};
+    const auto period{2.0 * std::numbers::pi * std::sqrt(au * au * au / gravitationalParameter)};
+
+    nbody::SimulationConfig config;
+    config.numberOfSteps = 1461; //about 0.25 day per step
+    config.timeStep = period / static_cast<double>(config.numberOfSteps);
+
+    const auto result{nbody::runSimulation(bodies, nbody::RungeKutta4Integrator{}, config)};
+    const auto distanceFromStart{nbody::norm(result.finalState[1].position - bodies[1].position)};
+    check(distanceFromStart < 1e-6 * au, std::format("Earth returns to the start after one period (error {:.3e} AU)", distanceFromStart / au));
+}
+
+void testMomentumConservation()
+{
+    auto bodies{makeSunEarthSystem()};
+    bodies.push_back(nbody::Body{"Comet", 1.0e20, {3.0 * au, 0.0, 0.1 * au}, {0.0, 5000.0, 0.0}});
+    nbody::moveToCenterOfMassFrame(bodies);
+    const auto result{nbody::runSimulation(bodies, nbody::VelocityVerletIntegrator{}, makeOneYearConfig(1.0))};
+    const auto finalMomentum{nbody::norm(nbody::computeTotalMomentum(result.finalState))};
+    const auto momentumScale{nbody::constants::earthMass * 30000.0};
+    check(finalMomentum < 1e-10 * momentumScale, "total momentum is conserved");
+}
+
+void testSimulationRecording()
+{
+    nbody::SimulationConfig config;
+    config.numberOfSteps = 25;
+    config.outputEvery = 10;
+    const auto result{nbody::runSimulation(makeSunEarthSystem(), nbody::VelocityVerletIntegrator{}, config)};
+
+    //recorded steps: 0, 10, 20 and the last one (25)
+    check(result.trajectory.size() == 4 && result.energyLog.size() == 4, "initial state, every 10th step and the final state are recorded");
+    check(result.trajectory.back().time == 25.0 * config.timeStep, "last snapshot is taken at the end of the simulation");
+    check(result.bodyNames.size() == 2 && result.bodyNames[1] == "Earth", "body names are stored");
+    check(result.energyLog.front().relativeError == 0.0, "energy error at the start is zero");
+}
+
 void testIntegratorFactory()
 {
     check(nbody::makeIntegrator("rk4").has_value(), "rk4 can be created by name");
@@ -170,6 +209,9 @@ int main()
     testEnergyConservation();
     testVerletIsSecondOrder();
     testIntegratorFactory();
+    testCircularOrbitReturnsToStart();
+    testMomentumConservation();
+    testSimulationRecording();
     
     std::cout << std::format("{} checks passed, {} failed\n", passedChecks, failedChecks);
     return failedChecks == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
