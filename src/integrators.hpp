@@ -5,6 +5,9 @@
 
 #include <string_view>
 #include <vector>
+#include <expected>
+#include <string>
+#include <variant>
 
 namespace nbody
 {
@@ -58,4 +61,11 @@ static_assert(Integrator<SemiImplicitEulerIntegrator>);
 static_assert(Integrator<VelocityVerletIntegrator>);
 static_assert(Integrator<RungeKutta4Integrator>);
 
+//integrator chosen at runtime (e.g. from the command line)
+using AnyIntegrator = std::variant<ExplicitEulerIntegrator, SemiImplicitEulerIntegrator, VelocityVerletIntegrator, RungeKutta4Integrator>;
+
+std::vector<AnyIntegrator> allIntegrators();
+std::expected<AnyIntegrator, std::string> makeIntegrator(std::string_view name);
+std::string_view integratorName(const AnyIntegrator& integrator);
+int forceEvaluationsPerStep(const AnyIntegrator& integrator);
 }

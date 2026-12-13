@@ -10,6 +10,8 @@
 #include <format>
 #include <iostream>
 #include <vector>
+#include <string_view>
+#include <variant>
 
 namespace
 {
@@ -49,13 +51,28 @@ void simulateOneYear(const nbody::Integrator auto& integrator)
 
 }
 
-int main()
+//usage: nbody_sim              - compare all integrators
+//       nbody_sim <integrator> - run only the chosen one (euler, symplectic-euler, verlet, rk4)
+int main(int argc, char* argv[])
 {
+    auto integrators{nbody::allIntegrators()};
+    if (argc > 1)
+    {
+        const auto chosen{nbody::makeIntegrator(std::string_view{argv[1]})};
+        if (!chosen.has_value())
+        {
+            std::cerr << "error: " << chosen.error() << "\n";
+            return EXIT_FAILURE;
+        }
+        integrators = {*chosen};
+    }
+
     std::cout << "Sun and Earth, time step 1 day, 365 steps\n";
     std::cout << std::format("{:<18}{:>13}{:>18}{:>20}\n", "integrator", "forces/step", "distance [AU]", "max energy error");
-    simulateOneYear(nbody::ExplicitEulerIntegrator{});
-    simulateOneYear(nbody::SemiImplicitEulerIntegrator{});
-    simulateOneYear(nbody::VelocityVerletIntegrator{});
-    simulateOneYear(nbody::RungeKutta4Integrator{});
+    for (const auto& integrator : integrators)
+    {
+        //std::visit calls the lambda with the concrete type stored in the variant
+        std::visit([](const auto& concreteIntegrator) { simulateOneYear(concreteIntegrator); }, integrator);
+    }
     return EXIT_SUCCESS;
 }

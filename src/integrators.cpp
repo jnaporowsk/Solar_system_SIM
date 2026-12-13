@@ -1,6 +1,8 @@
 #include "integrators.hpp"
 
 #include <ranges>
+#include <format>
+#include <type_traits>
 
 namespace nbody
 {
@@ -87,4 +89,35 @@ void RungeKutta4Integrator::step(std::vector<Body>& bodies, const double timeSte
     }
 }
 
+std::vector<AnyIntegrator> allIntegrators()
+{
+    return {ExplicitEulerIntegrator{}, SemiImplicitEulerIntegrator{}, VelocityVerletIntegrator{}, RungeKutta4Integrator{}};
+}
+
+std::expected<AnyIntegrator, std::string> makeIntegrator(const std::string_view name)
+{
+    std::string availableNames;
+    for (const auto& integrator : allIntegrators())
+    {
+        if (integratorName(integrator) == name)
+        {
+            return integrator;
+        }
+        availableNames += std::format("{}{}", availableNames.empty() ? "" : ", ", integratorName(integrator));
+    }
+    return std::unexpected(std::format("unknown integrator '{}' (available: {})", name, availableNames));
+}
+
+std::string_view integratorName(const AnyIntegrator& integrator)
+{
+    return std::visit([](const auto& concreteIntegrator) { return std::string_view{concreteIntegrator.name()}; }, integrator);
+}
+
+int forceEvaluationsPerStep(const AnyIntegrator& integrator)
+{
+    return std::visit([](const auto& concreteIntegrator)
+    {
+        return std::remove_cvref_t<decltype(concreteIntegrator)>::forceEvaluationsPerStep;
+    }, integrator);
+}
 }
