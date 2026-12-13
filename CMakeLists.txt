@@ -12,7 +12,8 @@ endif()
 
 #library with the whole logic - used by the program and (later) by the tests
 add_library(nbody_core STATIC
-    src/vector3d.cpp)
+    src/vector3d.cpp
+    src/physics.cpp)
 target_include_directories(nbody_core PUBLIC src)
 
 if(MSVC)
@@ -23,3 +24,8 @@ endif()
 
 add_executable(nbody_sim src/main.cpp)
 target_link_libraries(nbody_sim PRIVATE nbody_core)
+
+enable_testing()
+add_executable(nbody_tests tests/tests.cpp)
+target_link_libraries(nbody_tests PRIVATE nbody_core)
+add_test(NAME nbody_tests COMMAND nbody_tests)
