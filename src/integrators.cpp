@@ -1,5 +1,7 @@
 #include "integrators.hpp"
 
+#include <ranges>
+
 namespace nbody
 {
 
@@ -10,9 +12,9 @@ namespace
 std::vector<Vector3D> addScaled(const std::vector<Vector3D>& base, const std::vector<Vector3D>& derivative, const double scale)
 {
     std::vector<Vector3D> result{base};
-    for (std::size_t i{0}; i < result.size(); ++i)
+    for (auto&& [value, change] : std::views::zip(result, derivative))
     {
-        result[i] += scale * derivative[i];
+        value += scale * change;
     }
     return result;
 }
@@ -22,20 +24,20 @@ std::vector<Vector3D> addScaled(const std::vector<Vector3D>& base, const std::ve
 void ExplicitEulerIntegrator::step(std::vector<Body>& bodies, const double timeStep, const PhysicsSettings& settings) const
 {
     const auto accelerations{computeAccelerations(bodies, settings)};
-    for (std::size_t i{0}; i < bodies.size(); ++i)
+    for (auto&& [body, acceleration] : std::views::zip(bodies, accelerations))
     {
-        bodies[i].position += timeStep * bodies[i].velocity; //uses the OLD velocity
-        bodies[i].velocity += timeStep * accelerations[i];
+        body.position += timeStep * body.velocity; //uses the OLD velocity
+        body.velocity += timeStep * acceleration;
     }
 }
 
 void SemiImplicitEulerIntegrator::step(std::vector<Body>& bodies, const double timeStep, const PhysicsSettings& settings) const
 {
     const auto accelerations{computeAccelerations(bodies, settings)};
-    for (std::size_t i{0}; i < bodies.size(); ++i)
+    for (auto&& [body, acceleration] : std::views::zip(bodies, accelerations))
     {
-        bodies[i].velocity += timeStep * accelerations[i];
-        bodies[i].position += timeStep * bodies[i].velocity; //uses the NEW velocity - this small change makes the method symplectic
+        body.velocity += timeStep * acceleration;
+        body.position += timeStep * body.velocity; //uses the NEW velocity - this small change makes the method symplectic
     }
 }
 
@@ -44,16 +46,16 @@ void VelocityVerletIntegrator::step(std::vector<Body>& bodies, const double time
     const auto halfStep{0.5 * timeStep};
 
     const auto initialAccelerations{computeAccelerations(bodies, settings)};
-    for (std::size_t i{0}; i < bodies.size(); ++i)
+    for (auto&& [body, acceleration] : std::views::zip(bodies, initialAccelerations))
     {
-        bodies[i].velocity += halfStep * initialAccelerations[i]; //"kick"
-        bodies[i].position += timeStep * bodies[i].velocity;      //"drift"
+        body.velocity += halfStep * acceleration; //"kick"
+        body.position += timeStep * body.velocity; //"drift"
     }
 
     const auto finalAccelerations{computeAccelerations(bodies, settings)};
-    for (std::size_t i{0}; i < bodies.size(); ++i)
+    for (auto&& [body, acceleration] : std::views::zip(bodies, finalAccelerations))
     {
-        bodies[i].velocity += halfStep * finalAccelerations[i];   //"kick"
+        body.velocity += halfStep * acceleration; //"kick"
     }
 }
 

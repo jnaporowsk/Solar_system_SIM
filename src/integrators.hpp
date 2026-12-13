@@ -8,11 +8,20 @@
 
 namespace nbody
 {
+//C++20 concept: every type that can advance the system by one time step is an Integrator
+template<typename T>
+concept Integrator = requires(const T integrator, std::vector<Body>& bodies, double timeStep, const PhysicsSettings& settings)
+{
+    { integrator.step(bodies, timeStep, settings) } -> std::same_as<void>;
+    { integrator.name() } -> std::convertible_to<std::string_view>;
+    { T::forceEvaluationsPerStep } -> std::convertible_to<int>; //cost of a single step
+};
 
 //1st order, not symplectic: energy drifts systematically, orbits spiral outwards
 class ExplicitEulerIntegrator
 {
     public:
+        static constexpr int forceEvaluationsPerStep{1};
         void step(std::vector<Body>& bodies, double timeStep, const PhysicsSettings& settings) const;
         std::string_view name() const { return "euler"; }
 };
@@ -21,6 +30,7 @@ class ExplicitEulerIntegrator
 class SemiImplicitEulerIntegrator
 {
     public:
+        static constexpr int forceEvaluationsPerStep{1};
         void step(std::vector<Body>& bodies, double timeStep, const PhysicsSettings& settings) const;
         std::string_view name() const { return "symplectic-euler"; }
 };
@@ -29,6 +39,7 @@ class SemiImplicitEulerIntegrator
 class VelocityVerletIntegrator
 {
     public:
+        static constexpr int forceEvaluationsPerStep{2};
         void step(std::vector<Body>& bodies, double timeStep, const PhysicsSettings& settings) const;
         std::string_view name() const { return "verlet"; }
 };
@@ -37,8 +48,14 @@ class VelocityVerletIntegrator
 class RungeKutta4Integrator
 {
     public:
+        static constexpr int forceEvaluationsPerStep{4};
         void step(std::vector<Body>& bodies, double timeStep, const PhysicsSettings& settings) const;
         std::string_view name() const { return "rk4"; }
 };
+
+static_assert(Integrator<ExplicitEulerIntegrator>);
+static_assert(Integrator<SemiImplicitEulerIntegrator>);
+static_assert(Integrator<VelocityVerletIntegrator>);
+static_assert(Integrator<RungeKutta4Integrator>);
 
 }

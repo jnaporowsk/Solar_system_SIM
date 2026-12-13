@@ -27,8 +27,8 @@ std::vector<nbody::Body> makeSunEarthSystem()
     return bodies;
 }
 
-//abbreviated function template (C++20): 'const auto&' parameter - works with every integrator class
-void simulateOneYear(const auto& integrator)
+//constrained abbreviated function template: accepts only types satisfying the Integrator concept
+void simulateOneYear(const nbody::Integrator auto& integrator)
 {
     auto bodies{makeSunEarthSystem()};
     const nbody::PhysicsSettings settings{};
@@ -44,7 +44,7 @@ void simulateOneYear(const auto& integrator)
     }
 
     const auto distance{nbody::norm(bodies[1].position - bodies[0].position) / nbody::constants::astronomicalUnit};
-    std::cout << std::format("{:<18}{:>18.6f}{:>20.3e}\n", integrator.name(), distance, maximumEnergyError);
+    std::cout << std::format("{:<18}{:>13}{:>18.6f}{:>20.3e}\n", integrator.name(), integrator.forceEvaluationsPerStep, distance, maximumEnergyError);
 }
 
 }
@@ -52,7 +52,7 @@ void simulateOneYear(const auto& integrator)
 int main()
 {
     std::cout << "Sun and Earth, time step 1 day, 365 steps\n";
-    std::cout << std::format("{:<18}{:>18}{:>20}\n", "integrator", "distance [AU]", "max energy error");
+    std::cout << std::format("{:<18}{:>13}{:>18}{:>20}\n", "integrator", "forces/step", "distance [AU]", "max energy error");
     simulateOneYear(nbody::ExplicitEulerIntegrator{});
     simulateOneYear(nbody::SemiImplicitEulerIntegrator{});
     simulateOneYear(nbody::VelocityVerletIntegrator{});
