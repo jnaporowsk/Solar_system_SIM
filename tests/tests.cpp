@@ -5,6 +5,8 @@
 #include "vector3d.hpp"
 #include "integrators.hpp"
 #include "simulation.hpp"
+#include "parsing.hpp"
+#include "csv_io.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -15,6 +17,7 @@
 #include <vector>
 #include <numbers>
 #include <utility>
+#include <sstream>
 
 namespace
 {
@@ -198,6 +201,64 @@ void testIntegratorFactory()
     }
     check(nbody::forceEvaluationsPerStep(nbody::RungeKutta4Integrator{}) == 4, "RK4 evaluates forces 4 times per step");
 }
+void testParseNumber()
+{
+    check(nbody::parseNumber<double>("1.5e3") == 1500.0, "scientific notation is parsed");
+    check(nbody::parseNumber<double>("-0.25") == -0.25, "negative number is parsed");
+    check(!nbody::parseNumber<double>("1.5x").has_value(), "trailing characters are rejected");
+    check(!nbody::parseNumber<double>("abc").has_value(), "text is rejected");
+    check(!nbody::parseNumber<double>("").has_value(), "empty text is rejected");
+    check(!nbody::parseNumber<double>("inf").has_value(), "infinity is rejected");
+    check(nbody::parseNumber<int>("42") == 42, "integer is parsed");
+    check(!nbody::parseNumber<unsigned int>("-5").has_value(), "negative value for unsigned type is rejected");
+    check(!nbody::parseNumber<int>("4.2").has_value(), "fraction for integer type is rejected");
+}
+void testReadingValidFile()
+{
+    std::istringstream input{
+        "# comment line\n"
+        "name,mass_kg,x_au,y_au,z_au,vx_km_s,vy_km_s,vz_km_s\n"
+        "Sun, 1.989e30, 0, 0, 0, 0, 0, 0\r\n"
+        "\n"
+        "Earth,5.972e24,1.0,0,0,0,29.78,0\n"};
+    const auto bodies{nbody::readBodies(input)};
+    check(bodies.has_value(), "valid file is read");
+    if (!bodies.has_value())
+    {
+        std::cerr << nbody::toString(bodies.error()) << "\n";
+        return;
+    }
+    check(bodies->size() == 2, "two bodies are read");
+    check(bodies->at(1).name == "Earth", "name is read");
+    check(std::abs(bodies->at(1).position.x - au) < 1.0, "position is converted from AU to meters");
+    check(std::abs(bodies->at(1).velocity.y - 29780.0) < 1e-9, "velocity is converted from km/s to m/s");
+}
+
+void testReadingInvalidFiles()
+{
+    {
+        std::istringstream input{"Sun,1e30,0,0,0,0,0,0\nBad,-5,1,0,0,0,0,0\n"};
+        const auto result{nbody::readBodies(input)};
+        check(!result.has_value() && result.error().lineNumber == 2, "negative mass is rejected with the line number");
+    }
+    {
+        std::istringstream input{"Sun,1e30,0,0,0,0,0\n"};
+        check(!nbody::readBodies(input).has_value(), "wrong number of columns is rejected");
+    }
+    {
+        std::istringstream input{"Sun,1e30,zero,0,0,0,0,0\n"};
+        check(!nbody::readBodies(input).has_value(), "text instead of a number is rejected");
+    }
+    {
+        std::istringstream input{"Sun,1e30,0,0,0,0,0,0\nSun,1e30,1,0,0,0,0,0\n"};
+        check(!nbody::readBodies(input).has_value(), "duplicate names are rejected");
+    }
+    {
+        std::istringstream input{"# only a comment\n"};
+        check(!nbody::readBodies(input).has_value(), "empty input is rejected");
+    }
+    check(!nbody::readBodiesFromFile("this_file_does_not_exist.csv").has_value(), "missing file is reported");
+}
 }
 
 int main()
@@ -212,7 +273,10 @@ int main()
     testCircularOrbitReturnsToStart();
     testMomentumConservation();
     testSimulationRecording();
-    
+    testParseNumber();
+    testReadingValidFile();
+    testReadingInvalidFiles();
+
     std::cout << std::format("{} checks passed, {} failed\n", passedChecks, failedChecks);
     return failedChecks == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
