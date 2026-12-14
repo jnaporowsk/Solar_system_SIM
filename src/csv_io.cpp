@@ -79,6 +79,15 @@ std::expected<Body, std::string> parseBody(const std::vector<std::string_view>& 
                 Vector3D{vx, vy, vz} * kilometersPerSecond};
 }
 
+std::string csvHeader()
+{
+    std::string header;
+    for (const auto columnName : columnNames)
+    {
+        header += std::format("{}{}", header.empty() ? "" : ",", columnName);
+    }
+    return header;
+}
 }
 
 std::string toString(const ParseError& error)
@@ -150,4 +159,76 @@ std::expected<std::vector<Body>, ParseError> readBodiesFromFile(const std::files
     });
 }
 
+std::expected<void, std::string> writeBodies(const std::filesystem::path& path, std::span<const Body> bodies)
+{
+    std::ofstream file{path};
+    if (!file.is_open())
+    {
+        return std::unexpected(std::format("cannot open '{}' for writing", path.string()));
+    }
+
+    file << csvHeader() << "\n";
+    for (const auto& body : bodies)
+    {
+        const auto position{body.position / constants::astronomicalUnit};
+        const auto velocity{body.velocity / kilometersPerSecond};
+        //"{}" for double gives the shortest text that is read back as exactly the same number
+        file << std::format("{},{},{},{},{},{},{},{}\n", body.name, body.mass,
+                            position.x, position.y, position.z, velocity.x, velocity.y, velocity.z);
+    }
+
+    if (!file)
+    {
+        return std::unexpected(std::format("error while writing '{}'", path.string()));
+    }
+    return {};
+}
+
+std::expected<void, std::string> writeTrajectory(const std::filesystem::path& path, const SimulationResult& result)
+{
+    std::ofstream file{path};
+    if (!file.is_open())
+    {
+        return std::unexpected(std::format("cannot open '{}' for writing", path.string()));
+    }
+
+    file << "time_days,body,x_au,y_au,z_au\n";
+    for (const auto& snapshot : result.trajectory)
+    {
+        const auto timeInDays{snapshot.time / constants::secondsPerDay};
+        for (const auto& [name, position] : std::views::zip(result.bodyNames, snapshot.positions))
+        {
+            const auto positionInAu{position / constants::astronomicalUnit};
+            file << std::format("{:.3f},{},{:.9f},{:.9f},{:.9f}\n", timeInDays, name, positionInAu.x, positionInAu.y, positionInAu.z);
+        }
+    }
+
+    if (!file)
+    {
+        return std::unexpected(std::format("error while writing '{}'", path.string()));
+    }
+    return {};
+}
+
+std::expected<void, std::string> writeEnergyLog(const std::filesystem::path& path, const SimulationResult& result)
+{
+    std::ofstream file{path};
+    if (!file.is_open())
+    {
+        return std::unexpected(std::format("cannot open '{}' for writing", path.string()));
+    }
+
+    file << "time_days,kinetic_j,potential_j,total_j,relative_error\n";
+    for (const auto& sample : result.energyLog)
+    {
+        file << std::format("{:.3f},{:.10e},{:.10e},{:.10e},{:.6e}\n", sample.time / constants::secondsPerDay,
+                            sample.kineticEnergy, sample.potentialEnergy, sample.totalEnergy, sample.relativeError);
+    }
+
+    if (!file)
+    {
+        return std::unexpected(std::format("error while writing '{}'", path.string()));
+    }
+    return {};
+}
 }

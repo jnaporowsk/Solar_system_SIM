@@ -12,6 +12,8 @@
 #include <iostream>
 #include <string_view>
 #include <vector>
+#include <expected>
+#include <string>
 
 namespace
 {
@@ -29,6 +31,20 @@ void printBodies(const std::vector<nbody::Body>& bodies)
     }
 }
 
+//saves trajectory, energy log and final state into the given directory
+std::expected<void, std::string> saveResult(const std::filesystem::path& directory, const nbody::SimulationResult& result)
+{
+    std::error_code errorCode;
+    std::filesystem::create_directories(directory, errorCode);
+    if (errorCode)
+    {
+        return std::unexpected(std::format("cannot create directory '{}': {}", directory.string(), errorCode.message()));
+    }
+    //and_then (C++23): the next write is executed only if the previous one succeeded
+    return nbody::writeTrajectory(directory / "trajectory.csv", result)
+        .and_then([&]() { return nbody::writeEnergyLog(directory / "energy.csv", result); })
+        .and_then([&]() { return nbody::writeBodies(directory / "final_state.csv", result.finalState); });
+}
 }
 
 //usage: nbody_sim              - compare all integrators
@@ -72,6 +88,13 @@ int main(int argc, char* argv[])
         std::cout << std::format("{:<18}{:>13}{:>18.3e}{:>12.1f}\n", nbody::integratorName(integrator),
                                  nbody::forceEvaluationsPerStep(integrator), nbody::maximumAbsoluteEnergyError(result),
                                  result.computationTime.count());
+        const auto outputDirectory{std::filesystem::path{"output"} / nbody::integratorName(integrator)};
+        if (const auto saved{saveResult(outputDirectory, result)}; !saved.has_value())
+        {
+            std::cerr << "error: " << saved.error() << "\n";
+            return EXIT_FAILURE;
+        }
     }
+    std::cout << "\nresults saved in 'output/<integrator>/' (trajectory.csv, energy.csv, final_state.csv)\n";
     return EXIT_SUCCESS;
 }

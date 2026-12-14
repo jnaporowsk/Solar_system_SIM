@@ -18,6 +18,7 @@
 #include <numbers>
 #include <utility>
 #include <sstream>
+#include <filesystem>
 
 namespace
 {
@@ -259,6 +260,23 @@ void testReadingInvalidFiles()
     }
     check(!nbody::readBodiesFromFile("this_file_does_not_exist.csv").has_value(), "missing file is reported");
 }
+void testWritingAndReadingBack()
+{
+    //bodies written to a file and read again must be exactly the same
+    const auto bodies{makeSunEarthSystem()};
+    const auto path{std::filesystem::temp_directory_path() / "nbody_test_bodies.csv"};
+    check(nbody::writeBodies(path, bodies).has_value(), "bodies are written to a file");
+
+    const auto readBack{nbody::readBodiesFromFile(path)};
+    check(readBack.has_value() && readBack->size() == bodies.size(), "written file can be read back");
+    if (readBack.has_value() && readBack->size() == bodies.size())
+    {
+        const auto positionDifference{nbody::norm(readBack->at(1).position - bodies[1].position)};
+        const auto velocityDifference{nbody::norm(readBack->at(1).velocity - bodies[1].velocity)};
+        check(positionDifference < 1e-3 && velocityDifference < 1e-12, "values survive the round trip (only unit conversion rounding)");
+    }
+    std::filesystem::remove(path);
+}
 }
 
 int main()
@@ -276,6 +294,7 @@ int main()
     testParseNumber();
     testReadingValidFile();
     testReadingInvalidFiles();
+    testWritingAndReadingBack();
 
     std::cout << std::format("{} checks passed, {} failed\n", passedChecks, failedChecks);
     return failedChecks == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

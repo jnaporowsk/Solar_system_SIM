@@ -1,6 +1,8 @@
 #pragma once
 
 #include "body.hpp"
+#include "simulation.hpp"
+
 
 #include <cstddef>
 #include <expected>
@@ -8,6 +10,7 @@
 #include <istream>
 #include <string>
 #include <vector>
+#include <span>
 
 namespace nbody
 {
@@ -27,4 +30,7 @@ std::string toString(const ParseError& error);
 std::expected<std::vector<Body>, ParseError> readBodies(std::istream& input);
 std::expected<std::vector<Body>, ParseError> readBodiesFromFile(const std::filesystem::path& path);
 
+std::expected<void, std::string> writeBodies(const std::filesystem::path& path, std::span<const Body> bodies);
+std::expected<void, std::string> writeTrajectory(const std::filesystem::path& path, const SimulationResult& result);
+std::expected<void, std::string> writeEnergyLog(const std::filesystem::path& path, const SimulationResult& result);
 }
