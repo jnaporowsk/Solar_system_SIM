@@ -1,12 +1,13 @@
 #include "body.hpp"
 #include "constants.hpp"
+#include "csv_io.hpp"
 #include "integrators.hpp"
 #include "physics.hpp"
 #include "simulation.hpp"
 #include "vector3d.hpp"
 
-#include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <iostream>
 #include <string_view>
@@ -15,32 +16,24 @@
 namespace
 {
 
-//Earth on a circular orbit around the Sun, in the center of mass frame
-std::vector<nbody::Body> makeSunEarthSystem()
-{
-    const auto distance{nbody::constants::astronomicalUnit};
-    const auto gravitationalParameter{nbody::constants::gravitationalConstant * (nbody::constants::solarMass + nbody::constants::earthMass)};
-    const auto orbitalSpeed{std::sqrt(gravitationalParameter / distance)};
-    std::vector<nbody::Body> bodies{
-        {"Sun", nbody::constants::solarMass, {}, {}},
-        {"Earth", nbody::constants::earthMass, {distance, 0.0, 0.0}, {0.0, orbitalSpeed, 0.0}}};
-    nbody::moveToCenterOfMassFrame(bodies);
-    return bodies;
-}
+constexpr double astronomicalUnit{nbody::constants::astronomicalUnit};
 
-void printSummary(const nbody::SimulationResult& result, const nbody::AnyIntegrator& integrator)
+void printBodies(const std::vector<nbody::Body>& bodies)
 {
-    const auto& finalState{result.finalState};
-    const auto distance{nbody::norm(finalState[1].position - finalState[0].position) / nbody::constants::astronomicalUnit};
-    std::cout << std::format("{:<18}{:>13}{:>16.6f}{:>18.3e}{:>12}{:>12.2f}\n",
-                             nbody::integratorName(integrator), nbody::forceEvaluationsPerStep(integrator), distance,
-                             nbody::maximumAbsoluteEnergyError(result), result.trajectory.size(), result.computationTime.count());
+    std::cout << std::format("{:<10}{:>14}{:>16}{:>16}\n", "body", "mass [kg]", "distance [AU]", "speed [km/s]");
+    for (const auto& body : bodies)
+    {
+        const auto distance{nbody::norm(body.position - bodies.front().position) / astronomicalUnit};
+        const auto speed{nbody::norm(body.velocity - bodies.front().velocity) / nbody::constants::metersPerKilometer};
+        std::cout << std::format("{:<10}{:>14.4e}{:>16.4f}{:>16.4f}\n", body.name, body.mass, distance, speed);
+    }
 }
 
 }
 
 //usage: nbody_sim              - compare all integrators
 //       nbody_sim <integrator> - run only the chosen one (euler, symplectic-euler, verlet, rk4)
+//the program must be started from the project directory, because it reads data/solar_system.csv
 int main(int argc, char* argv[])
 {
     auto integrators{nbody::allIntegrators()};
@@ -55,18 +48,30 @@ int main(int argc, char* argv[])
         integrators = {*chosen};
     }
 
-    nbody::SimulationConfig config;
-    config.timeStep = nbody::constants::secondsPerDay;
-    config.numberOfSteps = 3653; //10 years
-    config.outputEvery = 10;
+    const std::filesystem::path inputPath{"data/solar_system.csv"};
+    auto bodies{nbody::readBodiesFromFile(inputPath)};
+    if (!bodies.has_value())
+    {
+        std::cerr << "error: " << nbody::toString(bodies.error()) << "\n";
+        return EXIT_FAILURE;
+    }
+    nbody::moveToCenterOfMassFrame(*bodies);
+    std::cout << std::format("Loaded {} bodies from '{}':\n", bodies->size(), inputPath.string());
+    printBodies(*bodies);
 
-    const auto bodies{makeSunEarthSystem()};
-    std::cout << std::format("Sun and Earth, time step 1 day, {} steps (10 years)\n", config.numberOfSteps);
-    std::cout << std::format("{:<18}{:>13}{:>16}{:>18}{:>12}{:>12}\n",
-                             "integrator", "forces/step", "distance [AU]", "max |dE/E|", "snapshots", "time [ms]");
+    nbody::SimulationConfig config;
+    config.timeStep = 0.25 * nbody::constants::secondsPerDay;
+    config.numberOfSteps = 17532; //12 years - one orbit of Jupiter
+    config.outputEvery = 20;
+
+    std::cout << std::format("\nSimulation: time step 0.25 day, {} steps (12 years)\n", config.numberOfSteps);
+    std::cout << std::format("{:<18}{:>13}{:>18}{:>12}\n", "integrator", "forces/step", "max |dE/E|", "time [ms]");
     for (const auto& integrator : integrators)
     {
-        printSummary(nbody::runSimulation(bodies, integrator, config), integrator);
+        const auto result{nbody::runSimulation(*bodies, integrator, config)};
+        std::cout << std::format("{:<18}{:>13}{:>18.3e}{:>12.1f}\n", nbody::integratorName(integrator),
+                                 nbody::forceEvaluationsPerStep(integrator), nbody::maximumAbsoluteEnergyError(result),
+                                 result.computationTime.count());
     }
     return EXIT_SUCCESS;
 }
